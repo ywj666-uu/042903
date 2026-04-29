@@ -8,11 +8,22 @@ sys.path.insert(0, str(project_root))
 
 from src.config_manager import ConfigManager
 from src.capture import CameraCapture, VideoProcessor
-from src.hand_tracking import HandDetector
-from src.gesture import GestureRecognizer
+from src.hand_tracking import HandDetector, HandInfo, HandLandmark
+from src.gesture import GestureRecognizer, GestureResult
 from src.controller import SystemController
-from src.virtual_drag import PhysicsDragger
-from src.physics import Vector2D
+from src.physics import (
+    Vector2D,
+    PhysicsEngine
+)
+from src.virtual_drag import (
+    DragHandler,
+    VisualEffectsManager
+)
+from src.events import (
+    EventType,
+    BaseEvent,
+    get_event_bus
+)
 
 
 class GestureDesktopAssistant:
@@ -32,7 +43,10 @@ class GestureDesktopAssistant:
         self.hand_detector = None
         self.gesture_recognizer = None
         self.system_controller = None
-        self.physics_dragger = None
+        self.physics_engine = None
+        self.drag_handler = None
+        self.visual_effects = None
+        self.event_bus = None
 
         self._is_running = False
         self._fps = 0
@@ -43,6 +57,9 @@ class GestureDesktopAssistant:
 
     def initialize(self) -> bool:
         try:
+            self.event_bus = get_event_bus()
+            self._subscribe_to_events()
+
             self.camera = CameraCapture(
                 device_id=self.camera_config.get('device_id', 0),
                 width=self.camera_config.get('width', 640),
@@ -76,8 +93,7 @@ class GestureDesktopAssistant:
             )
 
             gravity_strength = self.virtual_drag_config.get('gravity_strength', 12.0)
-            self.physics_dragger = PhysicsDragger(
-                system_controller=self.system_controller,
+            self.physics_engine = PhysicsEngine(
                 gravity=Vector2D(0, gravity_strength),
                 body_mass=self.virtual_drag_config.get('body_mass', 1.0),
                 body_radius=self.virtual_drag_config.get('body_radius', 0.015),
@@ -86,9 +102,21 @@ class GestureDesktopAssistant:
                 drag_coefficient=self.virtual_drag_config.get('drag_coefficient', 0.47)
             )
 
+            self.drag_handler = DragHandler(
+                system_controller=self.system_controller
+            )
+
             target_folders = self.config_manager.get_target_folders()
             if target_folders:
-                self.physics_dragger.set_target_folders(target_folders)
+                self.drag_handler.set_target_folders(target_folders)
+
+            self.visual_effects = VisualEffectsManager(
+                max_particles=500,
+                body_radius=self.virtual_drag_config.get('body_radius', 0.015)
+            )
+
+            targets = self.drag_handler.get_target_folders()
+            self.visual_effects.set_target_folders(targets)
 
             return True
 
@@ -97,6 +125,41 @@ class GestureDesktopAssistant:
             import traceback
             traceback.print_exc()
             return False
+
+    def _subscribe_to_events(self):
+        self.event_bus.subscribe(
+            callback=self._on_throw_complete,
+            event_types=[EventType.THROW_COMPLETE]
+        )
+        self.event_bus.subscribe(
+            callback=self._on_target_hit,
+            event_types=[EventType.TARGET_HIT]
+        )
+        self.event_bus.subscribe(
+            callback=self._on_action_executed,
+            event_types=[EventType.ACTION_EXECUTED]
+        )
+
+    def _on_throw_complete(self, event: BaseEvent):
+        from src.events import ThrowEvent
+        if isinstance(event, ThrowEvent):
+            print(f"[Main] Throw completed - Power: {event.throw_power:.2f}")
+
+    def _on_target_hit(self, event: BaseEvent):
+        from src.events import TargetEvent
+        if isinstance(event, TargetEvent):
+            print(f"[Main] Target hit: {event.target_name}")
+
+    def _on_action_executed(self, event: BaseEvent):
+        from src.events import ActionEvent
+        if isinstance(event, ActionEvent):
+            print(f"[Main] Action executed: {event.action_type} - {event.message}")
+            self._executed_actions.append({
+                'type': event.action_type,
+                'success': event.success,
+                'message': event.message,
+                'timestamp': time.time()
+            })
 
     def _update_fps(self):
         self._frame_count += 1
@@ -111,11 +174,41 @@ class GestureDesktopAssistant:
         if self._last_frame_time is None:
             self._last_frame_time = current_time
             return 0.016
-        
+
         dt = current_time - self._last_frame_time
         self._last_frame_time = current_time
-        
+
         return min(dt, 0.1)
+
+    def _process_gesture_for_events(self, result: GestureResult):
+        gesture_type = result.gesture_type
+        hand_info = result.hand_info
+
+        palm_center = HandDetector.get_palm_center(hand_info)
+        position = Vector2D(palm_center.x, palm_center.y)
+
+        if gesture_type in ['fist', 'pinch_index_thumb']:
+            if not self.physics_engine.is_grabbing():
+                self.event_bus.publish_grab_start(
+                    position=position,
+                    hand_id=0,
+                    source="gesture_recognizer"
+                )
+
+        elif gesture_type == 'open_palm':
+            if self.physics_engine.is_grabbing():
+                self.event_bus.publish_grab_end(
+                    position=position,
+                    hand_id=0,
+                    source="gesture_recognizer"
+                )
+
+        elif self.physics_engine.is_grabbing():
+            self.event_bus.publish_grab_update(
+                position=position,
+                hand_id=0,
+                source="gesture_recognizer"
+            )
 
     def _process_frame(self, frame):
         self._update_fps()
@@ -129,19 +222,7 @@ class GestureDesktopAssistant:
 
         for result in gesture_results:
             if self.virtual_drag_config.get('enabled', True):
-                drop_result = self.physics_dragger.process_gesture_for_drag(result)
-                if drop_result and drop_result.success:
-                    print(f"[物理拖拽] {drop_result.message}")
-                    print(f"   - 抛掷力度: {drop_result.throw_power:.2f}")
-                    print(f"   - 初速度: ({drop_result.velocity.x:.3f}, {drop_result.velocity.y:.3f})")
-                    self._executed_actions.append({
-                        'type': 'physics_drop',
-                        'target': drop_result.target_folder.name if drop_result.target_folder else 'Unknown',
-                        'throw_power': drop_result.throw_power,
-                        'timestamp': time.time()
-                    })
-                elif drop_result and not drop_result.success and drop_result.velocity.magnitude() > 0.01:
-                    print(f"[物理抛掷] 未命中目标，抛掷力度: {drop_result.throw_power:.2f}")
+                self._process_gesture_for_events(result)
 
         if gesture_results:
             executed = self.system_controller.process_gesture_results(
@@ -160,15 +241,31 @@ class GestureDesktopAssistant:
                     x, y = additional_data['finger_position']
                     self.system_controller.move_cursor(x, y)
 
-        self.physics_dragger.update_physics(dt)
+        self.physics_engine.update(dt)
+
+        current_position = self.physics_engine.get_current_position()
+        current_velocity = self.physics_engine.get_current_velocity()
+        predicted_trajectory = self.physics_engine.get_predicted_trajectory()
+        throw_power = self.physics_engine.get_throw_power()
+
+        self.visual_effects.update_state(
+            is_grabbing=self.physics_engine.is_grabbing(),
+            is_throwing=self.physics_engine.is_throwing(),
+            current_position=current_position,
+            current_velocity=current_velocity,
+            predicted_trajectory=predicted_trajectory,
+            throw_power=throw_power
+        )
+
+        self.visual_effects.update(dt)
 
         display_frame = frame.copy()
         display_frame = self.hand_detector.draw_landmarks(display_frame, hands_info)
 
         screen_width = self.camera_config.get('width', 640)
         screen_height = self.camera_config.get('height', 480)
-        
-        display_frame = self.physics_dragger.draw_visuals(
+
+        display_frame = self.visual_effects.draw_all(
             display_frame,
             screen_width,
             screen_height
@@ -180,17 +277,17 @@ class GestureDesktopAssistant:
             'Gestures': len(gesture_results)
         }
 
-        if self.physics_dragger.is_dragging():
+        if self.physics_engine.is_grabbing():
             info['状态'] = '抓取中'
-            
-            drag_state = self.physics_dragger.get_drag_state()
-            if drag_state.throw_power:
-                speed = drag_state.throw_power.get('speed', 0)
-                if speed > 0.01:
-                    info['速度'] = f"{speed:.2f}"
+            if throw_power > 0.01:
+                info['力度'] = f"{throw_power:.2f}"
 
-        if self.physics_dragger.is_being_thrown():
+        if self.physics_engine.is_throwing():
             info['状态'] = '飞行中'
+
+        active_target = self.drag_handler.get_active_target()
+        if active_target:
+            info['目标'] = active_target.name
 
         active_window = self.system_controller.get_active_window_title()
         if active_window:
@@ -204,9 +301,21 @@ class GestureDesktopAssistant:
             return
 
         self._is_running = True
-        print("=" * 60)
-        print("隔空取物 - 智能桌面助手 (物理引擎版)")
-        print("=" * 60)
+        print("=" * 70)
+        print("隔空取物 - 智能桌面助手 (事件驱动架构版)")
+        print("=" * 70)
+        print()
+        print("【架构说明】")
+        print("  ┌─────────────────────────────────────────────────────────┐")
+        print("  │  手势识别 → 事件总线 ←→ PhysicsEngine (物理模拟)        │")
+        print("  │                    │                                     │")
+        print("  │                    ↓                                     │")
+        print("  │            DragHandler (业务逻辑)                       │")
+        print("  │                    │                                     │")
+        print("  │                    ↓                                     │")
+        print("  │         VisualEffectsManager (视觉效果)                │")
+        print("  └─────────────────────────────────────────────────────────┘")
+        print()
         print("【物理引擎特性】")
         print("  - 虚拟刚体模拟 (质量、重力、摩擦、空气阻力)")
         print("  - 真实的抛物线轨迹预测")
@@ -224,12 +333,13 @@ class GestureDesktopAssistant:
         print("  - 滑动手势: 切换窗口/滚动")
         print("  - 大拇指向上/向下: 音量增减")
         print("  - 按 'q' 或 'ESC' 退出")
-        print("=" * 60)
+        print("=" * 70)
         print()
         print("【提示】")
         print("  - 抓取后快速挥动，物体将以更高速度抛出！")
         print("  - 观察轨迹预测线，对准目标文件夹抛掷！")
-        print("=" * 60)
+        print("  - 控制台会显示事件流：抓取开始 → 抓取更新 → 抛掷开始 → 抛掷完成")
+        print("=" * 70)
 
         try:
             while self._is_running:
@@ -263,8 +373,17 @@ class GestureDesktopAssistant:
         if self.system_controller:
             self.system_controller.reset()
 
-        if self.physics_dragger:
-            self.physics_dragger.reset()
+        if self.physics_engine:
+            self.physics_engine.unsubscribe()
+            self.physics_engine.reset()
+
+        if self.drag_handler:
+            self.drag_handler.unsubscribe()
+            self.drag_handler.reset()
+
+        if self.visual_effects:
+            self.visual_effects.unsubscribe()
+            self.visual_effects.reset()
 
         if self.video_processor:
             self.video_processor.close_windows()

@@ -3,6 +3,7 @@ from .vector3d import Vector3D
 from .rigid_body import VirtualRigidBody, Force, CollisionInfo
 from .physics_world import PhysicsWorld, PhysicsConfig
 from .particle_system import ParticleSystem, Particle, ParticleEmitter
+from .physics_engine import PhysicsEngine, PhysicsEngineState
 
 __all__ = [
     'Vector2D',
@@ -14,5 +15,7 @@ __all__ = [
     'PhysicsConfig',
     'ParticleSystem',
     'Particle',
-    'ParticleEmitter'
+    'ParticleEmitter',
+    'PhysicsEngine',
+    'PhysicsEngineState'
 ]

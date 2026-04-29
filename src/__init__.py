@@ -10,7 +10,18 @@ from .controller import (
     SystemController,
     ActionContext
 )
-from .virtual_drag import VirtualDragger, DragTarget, DragState, DropResult, PhysicsDragger
+from .virtual_drag import (
+    VirtualDragger,
+    DragTarget,
+    DragState,
+    DropResult,
+    PhysicsDragger,
+    DragHandler,
+    TargetFolder,
+    DragHandlerState,
+    VisualEffectsManager,
+    VisualState
+)
 from .physics import (
     Vector2D,
     Vector3D,
@@ -21,7 +32,22 @@ from .physics import (
     PhysicsConfig,
     ParticleSystem,
     Particle,
-    ParticleEmitter
+    ParticleEmitter,
+    PhysicsEngine
+)
+from .events import (
+    EventType,
+    BaseEvent,
+    GrabEvent,
+    ThrowEvent,
+    CollisionEvent,
+    TargetEvent,
+    ParticleEvent,
+    GestureEvent,
+    ActionEvent,
+    EventBus,
+    EventSubscription,
+    get_event_bus
 )
 
 __all__ = [
@@ -44,6 +70,11 @@ __all__ = [
     'DragState',
     'DropResult',
     'PhysicsDragger',
+    'DragHandler',
+    'TargetFolder',
+    'DragHandlerState',
+    'VisualEffectsManager',
+    'VisualState',
     'Vector2D',
     'Vector3D',
     'VirtualRigidBody',
@@ -53,5 +84,18 @@ __all__ = [
     'PhysicsConfig',
     'ParticleSystem',
     'Particle',
-    'ParticleEmitter'
+    'ParticleEmitter',
+    'PhysicsEngine',
+    'EventType',
+    'BaseEvent',
+    'GrabEvent',
+    'ThrowEvent',
+    'CollisionEvent',
+    'TargetEvent',
+    'ParticleEvent',
+    'GestureEvent',
+    'ActionEvent',
+    'EventBus',
+    'EventSubscription',
+    'get_event_bus'
 ]
