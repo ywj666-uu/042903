@@ -10,7 +10,19 @@ from .controller import (
     SystemController,
     ActionContext
 )
-from .virtual_drag import VirtualDragger, DragTarget, DragState, DropResult
+from .virtual_drag import VirtualDragger, DragTarget, DragState, DropResult, PhysicsDragger
+from .physics import (
+    Vector2D,
+    Vector3D,
+    VirtualRigidBody,
+    Force,
+    CollisionInfo,
+    PhysicsWorld,
+    PhysicsConfig,
+    ParticleSystem,
+    Particle,
+    ParticleEmitter
+)
 
 __all__ = [
     'ConfigManager',
@@ -30,5 +42,16 @@ __all__ = [
     'VirtualDragger',
     'DragTarget',
     'DragState',
-    'DropResult'
+    'DropResult',
+    'PhysicsDragger',
+    'Vector2D',
+    'Vector3D',
+    'VirtualRigidBody',
+    'Force',
+    'CollisionInfo',
+    'PhysicsWorld',
+    'PhysicsConfig',
+    'ParticleSystem',
+    'Particle',
+    'ParticleEmitter'
 ]
