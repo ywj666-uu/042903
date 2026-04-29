@@ -64,6 +64,12 @@ from .energy_heatmap import (
     EquipmentEnergyProfile
 )
 
+from .slam_maintenance_system import (
+    SLAMMaintenanceSystem,
+    MaintenanceMode,
+    SystemState
+)
+
 __all__ = [
     'IndustrialEventType',
     'FaultSeverity',
@@ -112,5 +118,8 @@ __all__ = [
     'HeatmapGenerator',
     'EnergyOptimizer',
     'PeakHourConfig',
-    'EquipmentEnergyProfile'
+    'EquipmentEnergyProfile',
+    'SLAMMaintenanceSystem',
+    'MaintenanceMode',
+    'SystemState'
 ]
